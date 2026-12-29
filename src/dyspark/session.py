@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext
 
 
+# One run probes the egress before every send. When the echo services are down,
+# retrying them per friend only adds their timeout to every gate; keep the failure
+# and try again after this long.
+_EGRESS_RETRY_AFTER_FAILURE_S = 300.0
+
+
 class LiveSession:
     def __init__(
         self, settings: Settings, account: Account, context: BrowserContext, run_dir: Path
@@ -27,6 +33,7 @@ class LiveSession:
         self.account = account
         self.context = context
         self.run_dir = run_dir
+        self._egress_failure: tuple[float, str] | None = None
         page = context.pages[0] if context.pages else context.new_page()
         self.chat = ChatPage(
             page,
@@ -36,7 +43,19 @@ class LiveSession:
         )
 
     def egress_ip(self) -> str:
-        return egress.lookup(self.context, self.settings.ip_echo_urls)
+        now = time.monotonic()
+        if (
+            self._egress_failure is not None
+            and now - self._egress_failure[0] < _EGRESS_RETRY_AFTER_FAILURE_S
+        ):
+            raise egress.EgressError(self._egress_failure[1])
+        try:
+            address = egress.lookup(self.context, self.settings.ip_echo_urls)
+        except egress.EgressError as exc:
+            self._egress_failure = (now, str(exc))
+            raise
+        self._egress_failure = None
+        return address
 
     def page_state(self) -> PageState:
         self.chat.open()

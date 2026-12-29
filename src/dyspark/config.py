@@ -34,12 +34,13 @@ CHANNELS = ("chrome", "chromium", "msedge")
 PROXY_SCHEMES = ("http", "https", "socks4", "socks5")
 
 # IPv4-only services first (dual-stack ones may answer with IPv6), China-reachable first.
+# api.ipify.org is unreachable from mainland hosts, so it stays last as a fallback.
 DEFAULT_IP_ECHO_URLS = (
-    "https://myip.ipip.net/",
     "https://ip.3322.net/",
     "https://ddns.oray.com/checkip",
-    "https://api.ipify.org/?format=json",
+    "https://myip.ipip.net/",
     "https://ifconfig.me/ip",
+    "https://api.ipify.org/?format=json",
 )
 
 DEFAULT_HITOKOTO_URL = "https://v1.hitokoto.cn/?encode=json"

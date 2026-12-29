@@ -9,7 +9,7 @@ keep_days = 7                 # 运行结束时清理过期 runs/jobs/ledger；�
 ip_policy = "exact"           # exact：出口 IP 完全一致；subnet：IPv4 同 /24、IPv6 同 /48
 save_raw_responses = true     # 保存 /v1/message/send 原始响应至本次运行目录，用于故障诊断
 # 出口 IP 查询服务：浏览器按配置顺序请求，优先采用 IPv4 结果。
-# ip_echo_urls = ["https://myip.ipip.net/", "https://ip.3322.net/", "https://ddns.oray.com/checkip", "https://api.ipify.org/?format=json", "https://ifconfig.me/ip"]
+# ip_echo_urls = ["https://ip.3322.net/", "https://ddns.oray.com/checkip", "https://myip.ipip.net/", "https://ifconfig.me/ip", "https://api.ipify.org/?format=json"]
 
 [schedule]
 enabled = false              # 启用后由面板服务按 times 执行；不创建系统调度任务

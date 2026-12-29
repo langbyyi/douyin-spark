@@ -221,7 +221,7 @@ def format_status(view: dict[str, Any]) -> str:
         if login:
             lines.append(
                 f"== {account['name']}: 已登录 {login['logged_in_at']} 于 {login['host']} "
-                f"({login['environment']}) 出口IP={login['egress_ip']} "
+                f"({login['environment']}) 出口IP={login['egress_ip'] or '未记录'} "
                 f"代理={login['proxy'] or '-'}"
             )
         else:

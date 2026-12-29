@@ -988,7 +988,7 @@ def web_login(
                     state.update(
                         status=Status.FINALIZING,
                         stage="save",
-                        message="已通过抖音验证，正在核对出口 IP 并保存登录…",
+                        message="已通过抖音验证，正在保存登录…",
                     )
                 record = complete_login(
                     settings,
@@ -1020,7 +1020,11 @@ def web_login(
             status=Status.SUCCESS,
             message="已有登录状态有效，已重新核对账号环境"
             if state.login_source == "saved_session"
-            else f"登录成功，出口 IP {record.egress_ip}",
+            else (
+                f"登录成功，出口 IP {record.egress_ip}"
+                if record.egress_ip
+                else "登录成功，出口 IP 未记录"
+            ),
             egress_ip=record.egress_ip,
         )
         _linger(linger_s)

@@ -8,6 +8,8 @@ __pycache__/
 !/tests/test_scheduler_restart.py
 !/tests/test_updates.py
 !/tests/test_login_hints.py
+!/tests/test_egress.py
+!/tests/test_live_check.py
 !/tests/verify_update_e2e.py
 !/tests/update-ui.test.cjs
 .ruff_cache/

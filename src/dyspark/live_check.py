@@ -4,10 +4,15 @@ Egress IP, page state and account identity are judged here and nowhere else, so 
 given session records the same health status whatever entry point ran it. Health
 is recorded (and safety statuses therefore pause the account) at the first failed
 gate; callers only map the outcome onto their own reporting.
+
+The egress IP is an optional cross-check: when it cannot be determined (echo
+services down, no baseline recorded at login) the comparison is skipped with a
+warning and the remaining gates decide. A measured mismatch still blocks.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -24,6 +29,8 @@ if TYPE_CHECKING:
     from dyspark.account_health import HealthStore
     from dyspark.config import Account, Settings
     from dyspark.store import LoginRecord
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -56,17 +63,26 @@ def check_live_environment(
         "login_ip": record.egress_ip,
         "proxy_fingerprint": proxy_fingerprint(account.proxy),
     }
-    try:
-        current = session.egress_ip()
-    except EgressError as exc:
-        note = f"{exc}{pending_note}"
-        health.record(account.name, "network_error", note, **fields)
-        return LiveCheck(False, "network_error", note, fields)
+    current: str | None = None
+    if not record.egress_ip:
+        ip_note = "登录时未记录出口IP，已跳过比对；"
+        log.warning("[%s] %s", account.name, ip_note.rstrip("；"))
+    else:
+        try:
+            current = session.egress_ip()
+        except EgressError as exc:
+            ip_note = "出口IP未能确认，已跳过比对；"
+            log.warning("[%s] %s（%s）", account.name, ip_note.rstrip("；"), exc)
+        else:
+            if not ip_matches(record.egress_ip, current, settings.ip_policy):
+                fields["current_ip"] = current
+                note = (
+                    f"出口IP {current} 与登录时 {record.egress_ip} 不一致{pending_note}，请重新扫码"
+                )
+                health.record(account.name, "ip_mismatch", note, **fields)
+                return LiveCheck(False, "ip_mismatch", note, fields, current_ip=current)
+            ip_note = "出口IP检查通过；"
     fields["current_ip"] = current
-    if not ip_matches(record.egress_ip, current, settings.ip_policy):
-        note = f"出口IP {current} 与登录时 {record.egress_ip} 不一致{pending_note}，请重新扫码"
-        health.record(account.name, "ip_mismatch", note, **fields)
-        return LiveCheck(False, "ip_mismatch", note, fields, current_ip=current)
     state = (probe or session.page_state)()
     if state is not PageState.READY:
         status, note = page_state_health(state)
@@ -130,7 +146,7 @@ def check_live_environment(
         record.user_id = refreshed.user_id
         record.avatar_url = refreshed.avatar_url
         record.profile_updated_at = refreshed.profile_updated_at
-    note = f"页面就绪，出口IP检查通过；{identity_note}"
+    note = f"页面就绪，{ip_note}{identity_note}"
     health.record(account.name, "ready", note, **fields)
     return LiveCheck(
         True,

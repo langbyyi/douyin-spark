@@ -156,9 +156,10 @@ def cmd_login(settings: Settings, args: argparse.Namespace, reporter: JobReporte
                 add_account(config_path, registered)
                 (folder / ".pending-registration.json").unlink(missing_ok=True)
                 reporter.data["account_created"] = True
+                route = f"出口IP {record.egress_ip}" if record.egress_ip else "出口IP未记录"
                 notifier.push(
                     "登录成功",
-                    f"账号 {account.name} 已登录，出口IP {record.egress_ip}",
+                    f"账号 {account.name} 已登录，{route}",
                     dedupe=False,
                 )
             # 重新登录不碰开关：enabled 是用户意愿，登录是否有效由健康记录表达。
@@ -185,7 +186,9 @@ def cmd_login(settings: Settings, args: argparse.Namespace, reporter: JobReporte
         ):
             log.info("已清理未完成的登录资料：%s", args.account)
     reporter.data.update(logged_in=True, egress_ip=record.egress_ip, proxy=record.proxy or None)
-    print(f"已登录：{record.account} 出口IP={record.egress_ip} 代理={record.proxy or '-'}")
+    print(
+        f"已登录：{record.account} 出口IP={record.egress_ip or '未记录'} 代理={record.proxy or '-'}"
+    )
     return 0
 
 
@@ -233,11 +236,13 @@ def cmd_check(
                     if result.current_ip is not None:
                         item["egress_ip_now"] = result.current_ip
                         item["ip_consistent"] = result.status != "ip_mismatch"
-                        at_login = record.egress_ip if record else "-"
+                        at_login = record.egress_ip or "未记录"
                         consistent = "一致" if item["ip_consistent"] else "不一致"
                         print(
                             f"   出口IP 当前 {result.current_ip}；登录时 {at_login}；{consistent}"
                         )
+                    else:
+                        print(f"   {result.reason}")
                     if result.state is not None:
                         item["page_state"] = result.state.value
                         print(f"   聊天页状态：{result.state.value}")

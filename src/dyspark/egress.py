@@ -10,6 +10,7 @@ import ipaddress
 import json
 import logging
 import re
+import time
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
@@ -69,38 +70,59 @@ def ip_matches(recorded: str, current: str, policy: str = "exact") -> bool:
     return b in ipaddress.ip_network(f"{a}/{prefix}", strict=False)
 
 
-def lookup(context: BrowserContext, urls: Iterable[str], timeout_ms: int = 15_000) -> str:
+def lookup(
+    context: BrowserContext,
+    urls: Iterable[str],
+    timeout_ms: int = 15_000,
+    budget_ms: int = 30_000,
+) -> str:
     """Ask the echo services in order, through the browser, until one yields an IPv4.
 
     An IPv6 answer is kept as a fallback only: dual-stack services may answer over
     IPv6 one day and IPv4 the next, which would look like an environment change.
+
+    Every service gets its own tab. A failed navigation leaves an error page that
+    commits asynchronously; reusing the tab lets it interrupt the next probe and
+    turns one bad service into a failure of the whole list.
+
+    ``budget_ms`` caps the whole lookup: callers treat the IP as an optional check,
+    so a pile of unreachable echo services must not stall a run.
     """
-    page = context.new_page()
     ipv6: str | None = None
     tried: list[str] = []
-    try:
-        for url in urls:
-            try:
-                response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-                if response is not None and not response.ok:
-                    raise RuntimeError(f"http {response.status}")
-                body = response.text() if response else page.inner_text("body")
-            except Exception as exc:  # network errors vary by platform
-                log.debug("egress echo %s failed: %s", url, exc)
-                tried.append(f"{url} ({str(exc).splitlines()[0][:60] if str(exc) else exc})")
-                continue
-            address = parse_ip(body)
-            if address and ipaddress.ip_address(address).version == 4:
-                log.info("egress IP via %s: %s", url, address)
-                return address
-            if address:
-                ipv6 = ipv6 or address
-            tried.append(f"{url} (no IPv4 in answer)")
-    finally:
+    deadline = time.monotonic() + budget_ms / 1000
+    for url in urls:
+        remaining_ms = int((deadline - time.monotonic()) * 1000)
+        if remaining_ms <= 0:
+            tried.append(f"{url} (time budget exhausted)")
+            continue
+        page = None
+        body: str | None = None
         try:
-            page.close()
-        except Exception as exc:
-            log.debug("closing the echo tab failed: %s", exc)
+            page = context.new_page()
+            response = page.goto(
+                url, wait_until="domcontentloaded", timeout=min(timeout_ms, remaining_ms)
+            )
+            if response is not None and not response.ok:
+                raise RuntimeError(f"http {response.status}")
+            body = response.text() if response else page.inner_text("body")
+        except Exception as exc:  # network errors vary by platform
+            log.debug("egress echo %s failed: %s", url, exc)
+            tried.append(f"{url} ({str(exc).splitlines()[0][:60] if str(exc) else exc})")
+            continue
+        finally:
+            if page is not None:
+                try:
+                    page.close()
+                except Exception as exc:
+                    log.debug("closing the echo tab failed: %s", exc)
+        address = parse_ip(body or "")
+        if address and ipaddress.ip_address(address).version == 4:
+            log.info("egress IP via %s: %s", url, address)
+            return address
+        if address:
+            ipv6 = ipv6 or address
+        tried.append(f"{url} (no IPv4 in answer)")
     if ipv6:
         log.info("egress IP (IPv6 only): %s", ipv6)
         return ipv6

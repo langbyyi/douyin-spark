@@ -630,19 +630,17 @@ def login_account(
         qr_path.unlink(missing_ok=True)
 
 
-def initial_login_ip(settings: Settings, account: Account, context: BrowserContext) -> str:
-    """Establish this login attempt's route before interacting with the login page."""
+def initial_login_ip(settings: Settings, account: Account, context: BrowserContext) -> str | None:
+    """Establish this login attempt's route before interacting with the login page.
+
+    Best effort: an unreachable echo service is not a login failure, it only means
+    this attempt has no baseline to compare against during the flow.
+    """
     try:
         return egress.lookup(context, settings.ip_echo_urls)
     except egress.EgressError as exc:
-        HealthStore(settings.data_dir).record(
-            account.name,
-            "network_error",
-            f"登录前无法确认出口IP: {exc}",
-            current_ip=None,
-            proxy_fingerprint=proxy_fingerprint(account.proxy),
-        )
-        raise LoginError(f"登录前无法确认出口IP: {exc}；未保存登录记录") from exc
+        log.warning("[%s] 登录前无法确认出口IP，继续登录：%s", account.name, exc)
+        return None
 
 
 def complete_login(
@@ -669,18 +667,16 @@ def complete_login(
         )
         raise LoginError("登录后聊天页没有就绪，请重试")
     try:
-        address = egress.lookup(context, settings.ip_echo_urls)
+        address: str | None = egress.lookup(context, settings.ip_echo_urls)
     except egress.EgressError as exc:
-        health.record(
-            account.name,
-            "network_error",
-            f"已登录，但{exc}；未保存登录记录",
-            current_ip=None,
-            proxy_fingerprint=proxy_fingerprint(account.proxy),
-        )
-        raise LoginError(f"已登录，但{exc}；未保存登录记录，请检查网络后重试") from exc
+        log.warning("[%s] 已登录，但出口IP未能确认，登录记录不保存出口IP：%s", account.name, exc)
+        address = None
     data = DataDir(settings.data_dir)
-    if initial_ip is not None and not egress.ip_matches(initial_ip, address, settings.ip_policy):
+    if (
+        initial_ip is not None
+        and address is not None
+        and not egress.ip_matches(initial_ip, address, settings.ip_policy)
+    ):
         previous = LoginRecord.load(data.login_file(account.name))
         note = f"登录期间出口IP由 {initial_ip} 变为 {address}；未更新登录记录，请稳定网络后重试"
         health.record(
@@ -721,7 +717,7 @@ def complete_login(
         raise LoginError(note)
     record = LoginRecord(
         account=account.name,
-        egress_ip=address,
+        egress_ip=address or "",
         proxy=mask_proxy(account.proxy),
         proxy_fingerprint=proxy_fingerprint(account.proxy),
         profile_dir=str(data.profile_dir(account.name)),
@@ -736,10 +732,11 @@ def complete_login(
         else "",
     )
     record.save(data.login_file(account.name))
+    ip_note = f"出口IP {address} 已记录" if address else "出口IP未记录，后续将跳过比对"
     health.record(
         account.name,
         "ready",
-        "登录完成，页面就绪，出口IP已记录",
+        f"登录完成，页面就绪，{ip_note}",
         current_ip=address,
         login_ip=address,
         proxy_fingerprint=record.proxy_fingerprint,
@@ -747,7 +744,8 @@ def complete_login(
     if settings.cloud and not account.proxy:
         log.warning("logged in from a datacenter IP without proxy; sends may be risk-controlled")
     if notify_success:
-        notifier.push("登录成功", f"账号 {account.name} 已登录，出口IP {address}", dedupe=False)
+        route = f"出口IP {address}" if address else "出口IP未记录"
+        notifier.push("登录成功", f"账号 {account.name} 已登录，{route}", dedupe=False)
     return record
 
 
