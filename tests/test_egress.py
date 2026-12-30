@@ -115,9 +115,7 @@ def test_ipv6_answer_is_used_only_as_fallback():
 def test_overall_budget_stops_probing_more_services(monkeypatch):
     # deadline, first probe start, then the budget is spent for every later service
     clock = iter([0.0, 0.0, 0.05, 0.05, 0.05])
-    monkeypatch.setattr(
-        egress_module, "time", SimpleNamespace(monotonic=lambda: next(clock))
-    )
+    monkeypatch.setattr(egress_module, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     context = FakeContext([RuntimeError("connection timed out")] * 3)
 
     with pytest.raises(EgressError) as excinfo:

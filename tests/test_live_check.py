@@ -113,9 +113,7 @@ def test_unknown_ip_does_not_hide_page_or_identity_problems(tmp_path):
     assert result.status == "blocked"
     assert health["paused"] is True
 
-    other_user = FakeSession(
-        EgressError("down"), profile=OwnProfile("nick", "someone-else")
-    )
+    other_user = FakeSession(EgressError("down"), profile=OwnProfile("nick", "someone-else"))
     result, health = run_gate(tmp_path, other_user)
     assert result.ok is False
     assert result.status == "blocked"
